@@ -75,7 +75,7 @@ export default function AdminDashboard() {
           name: artistForm.name,
           instrument: artistForm.instrument,
           desc: artistForm.desc,
-          image: `/uploads/${artistForm.image.name}`,
+          image: data.image,
         };
         setArtists([newArtist, ...artists]);
         setArtistForm({ name: "", instrument: "", image: null, desc: "" });
@@ -107,7 +107,7 @@ export default function AdminDashboard() {
           type: mediaForm.type,
           title: mediaForm.title,
           desc: mediaForm.desc,
-          src: `/uploads/${mediaForm.file.name}`,
+          src: data.url,
         };
         setMedia([newMedia, ...media]);
         setMediaForm({ type: "image", file: null, title: "", desc: "" });
@@ -170,7 +170,7 @@ const handleDeleteShow = async (id) => {
         date: showForm.date,
         time: showForm.time, // store time
         desc: showForm.desc,
-        poster: `/uploads/${showForm.poster.name}`,
+        poster: data.poster,
       };
       setShows([newShow, ...shows]);
       setShowForm({ title: "", date: "", time: "", desc: "", poster: null });

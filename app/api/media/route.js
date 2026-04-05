@@ -1,57 +1,77 @@
-import fs from "fs";
-import path from "path";
+import { NextResponse } from "next/server";
+import clientPromise from "../../../lib/mongodb";
+import { v2 as cloudinary } from "cloudinary";
 
-const MEDIA_FILE = path.join(process.cwd(), "media.json"); // store media data in JSON
+// Cloudinary config
+cloudinary.config({
+  cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
+  api_key: process.env.CLOUDINARY_API_KEY,
+  api_secret: process.env.CLOUDINARY_API_SECRET,
+});
 
+// GET media
 export async function GET() {
   try {
-    if (!fs.existsSync(MEDIA_FILE)) {
-      fs.writeFileSync(MEDIA_FILE, JSON.stringify([]));
-    }
-    const data = fs.readFileSync(MEDIA_FILE, "utf-8");
-    const media = JSON.parse(data);
-    return new Response(JSON.stringify(media), { status: 200, headers: { "Content-Type": "application/json" } });
+    const client = await clientPromise;
+    const db = client.db("drifootune");
+
+    const media = await db.collection("media").find({}).toArray();
+
+    return NextResponse.json(media);
   } catch (err) {
-    return new Response(JSON.stringify({ error: err.message }), { status: 500 });
+    return NextResponse.json({ error: err.message }, { status: 500 });
   }
 }
 
+// POST media
 export async function POST(req) {
   try {
     const formData = await req.formData();
+
     const type = formData.get("type");
     const title = formData.get("title");
     const desc = formData.get("desc");
-    const file = formData.get("file"); // file is a File object
+    const file = formData.get("file");
 
-    // Save file to public/uploads
-    const uploadDir = path.join(process.cwd(), "public", "uploads");
-    if (!fs.existsSync(uploadDir)) fs.mkdirSync(uploadDir, { recursive: true });
-
-    const fileName = `${Date.now()}_${file.name}`;
-    const filePath = path.join(uploadDir, fileName);
-    const buffer = Buffer.from(await file.arrayBuffer());
-    fs.writeFileSync(filePath, buffer);
-
-    // Add new media to JSON
-    let media = [];
-    if (fs.existsSync(MEDIA_FILE)) {
-      media = JSON.parse(fs.readFileSync(MEDIA_FILE, "utf-8"));
+    if (!file) {
+      return NextResponse.json({ error: "File required" }, { status: 400 });
     }
 
+    const bytes = await file.arrayBuffer();
+    const buffer = Buffer.from(bytes);
+
+    // Upload to Cloudinary
+    const uploadResult = await new Promise((resolve, reject) => {
+      cloudinary.uploader
+        .upload_stream(
+          {
+            resource_type: "auto", // 🔥 supports image + video
+            folder: "media",
+          },
+          (err, result) => {
+            if (err) reject(err);
+            else resolve(result);
+          }
+        )
+        .end(buffer);
+    });
+
+    const client = await clientPromise;
+    const db = client.db("drifootune");
+
     const newMedia = {
-      _id: Date.now().toString(),
       type,
-      src: `/uploads/${fileName}`,
       title,
       desc,
+      src: uploadResult.secure_url, // ✅ CLOUD URL
+      createdAt: new Date(),
     };
 
-    media.unshift(newMedia); // add to start
-    fs.writeFileSync(MEDIA_FILE, JSON.stringify(media, null, 2));
+    await db.collection("media").insertOne(newMedia);
 
-    return new Response(JSON.stringify(newMedia), { status: 200, headers: { "Content-Type": "application/json" } });
+    return NextResponse.json(newMedia);
   } catch (err) {
-    return new Response(JSON.stringify({ error: err.message }), { status: 500 });
+    console.error("MEDIA UPLOAD ERROR:", err);
+    return NextResponse.json({ error: err.message }, { status: 500 });
   }
 }
